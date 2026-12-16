@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"strings"
+	"sync"
 	"time"
 )
 
 type Result struct {
+	URL        string
 	StatusCode int
 	StatusText string
 	OK         bool
@@ -15,10 +20,65 @@ type Result struct {
 	Err        string
 }
 
-func checkURL(url string) Result {
-	var result Result
+type Summary struct {
+	Total       int
+	Succeeded   int
+	Failed      int
+	SlowestTime time.Duration
+	TotalTime   time.Duration
+}
+
+func main() {
+	urls, err := getURLs("./01-pingy/url.txt")
+	if err != nil {
+		fmt.Println("error getting urls ", err)
+		return
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	var results = make([]Result, len(urls))
+	var wg sync.WaitGroup
+
 	start := time.Now()
-	res, err := http.Get(url)
+	for i, u := range urls {
+		wg.Add(1)
+		go func(idx int, url string) {
+			defer wg.Done()
+			results[idx] = checkURL(client, u)
+		}(i, u)
+	}
+	wg.Wait()
+	taken := time.Since(start)
+	generateSummary(results, taken)
+}
+
+func getURLs(file string) ([]string, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	var urls []string
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		url := strings.TrimSpace(scanner.Text())
+		if url != "" {
+			urls = append(urls, url)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return urls, nil
+}
+
+func checkURL(client *http.Client, url string) Result {
+	var result Result
+	result.URL = url
+
+	start := time.Now()
+	res, err := client.Get(url)
 	result.Latency = time.Since(start)
 
 	if err != nil {
@@ -40,9 +100,31 @@ func checkURL(url string) Result {
 	return result
 }
 
-func main() {
+func generateSummary(results []Result, totalTime time.Duration) {
+	summary := Summary{
+		Total:     len(results),
+		TotalTime: totalTime,
+	}
 
-	result := checkURL("https://jsonplaceholder.typicode.com/todos/1")
-	fmt.Println(result)
+	for _, v := range results {
+		if v.Latency > summary.SlowestTime {
+			summary.SlowestTime = v.Latency
+		}
+
+		if v.OK {
+			summary.Succeeded++
+			fmt.Printf("[OK]   %d (%v) - %s\n", v.StatusCode, v.Latency.Round(time.Millisecond), v.URL)
+		} else {
+			summary.Failed++
+			fmt.Printf("[FAIL] %d (%v) - %s\n", v.StatusCode, v.Latency.Round(time.Millisecond), v.URL)
+		}
+	}
+
+	fmt.Printf("\nSummary: %d/%d succeeded, %d failed | total time: %v\n",
+		summary.Succeeded,
+		summary.Total,
+		summary.Failed,
+		summary.TotalTime.Round(time.Millisecond),
+	)
 
 }
