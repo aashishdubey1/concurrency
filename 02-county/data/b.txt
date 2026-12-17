@@ -1,0 +1,78 @@
+Backend Engineering — 2. Databases and Transactions
+1. Why databases matter
+A database is more than a place to save objects. It provides structured storage, query capabilities, concurrency control, and durability. Application code can fail or restart; persisted data must remain correct.
+
+Relational databases organize information into tables with rows and columns. A table should represent a clear entity or relationship, and constraints should protect important invariants.
+
+For a wallet service, a basic model might contain:
+- users
+- accounts
+- transfers
+- ledger_entries
+A transfer record describes the business operation. Ledger entries record the financial effects. Keeping these concepts separate can help with auditability and reconciliation.
+2. Constraints are a second line of defense
+Application validation is useful, but the database should enforce rules that must always hold.
+
+Examples:
+- PRIMARY KEY guarantees row identity.
+- FOREIGN KEY guarantees referenced rows exist.
+- UNIQUE prevents duplicate values.
+- NOT NULL requires a value.
+- CHECK can restrict values, such as requiring a positive amount.
+If two application instances race to create the same unique username, a database constraint can prevent both from succeeding.
+3. Indexes speed up reads—but have a cost
+An index is an additional data structure that helps the database find rows without scanning the entire table. A B-tree index is commonly useful for equality checks, ordered retrieval, and range queries.
+
+For example:
+CREATE INDEX idx_transfers_account_created
+ON transfers (account_id, created_at DESC);
+This may help queries that filter by account and sort by creation time.
+
+Indexes also cost storage and make writes more expensive because the database must maintain them. Add indexes based on query patterns and evidence, not by indexing every column.
+4. Transactions preserve related changes
+A transaction groups database operations into one logical unit. Consider transferring money:
+1. Verify the source account.
+2. Verify the destination account.
+3. Check the available balance.
+4. Debit the source.
+5. Credit the destination.
+6. Record the transfer and ledger entries.
+If only some of these changes persist, the system may become inconsistent. A transaction lets the database commit all the changes together or roll them back.
+
+The classic ACID properties are:
+- Atomicity: the transaction is all-or-nothing.
+- Consistency: constraints and rules remain satisfied.
+- Isolation: concurrent transactions are controlled to prevent harmful interference.
+- Durability: committed changes survive according to the database's durability guarantees.
+5. Isolation and concurrent requests
+Two requests may try to spend the same balance at the same time. Each request can read the same initial balance and independently decide that enough funds exist.
+
+This is a race condition.
+
+Possible solutions include:
+- locking the relevant account row;
+- using an atomic conditional update;
+- choosing an isolation level that prevents the problematic anomaly;
+- retrying a transaction when the database reports a serialization conflict.
+For example, an update that subtracts money only when the balance is sufficient can reduce the gap between checking and changing state. The exact design depends on the schema and transaction semantics.
+6. Offset and keyset pagination
+Offset pagination is easy to understand:
+SELECT id, created_at
+FROM transfers
+WHERE account_id = $1
+ORDER BY created_at DESC
+LIMIT 20 OFFSET 100;
+Large offsets may require the database to process many rows before returning the requested page. Results can also shift as new rows are inserted.
+
+Keyset pagination uses the last seen ordering value:
+SELECT id, created_at
+FROM transfers
+WHERE account_id = $1
+  AND created_at < $2
+ORDER BY created_at DESC
+LIMIT 20;
+For stable ordering, use a unique tie-breaker such as (created_at, id). Keyset pagination is often more efficient for feeds and transaction histories.
+7. Practical exercise
+Create a schema for a wallet transfer system. Define constraints, indexes, and a transaction strategy. Explain how your design prevents two concurrent requests from spending the same funds.
+Key idea
+Correctness should not depend entirely on application code. Use database constraints, transactions, and deliberate concurrency control to protect data.

@@ -1,0 +1,74 @@
+A backend is the part of an application that receives requests, applies business rules, reads or changes data, and returns a response. It is not simply a collection of routes. A reliable backend must define clear behavior when inputs are invalid, data is missing, permissions are insufficient, or dependencies fail.
+
+A typical request passes through several layers:
+1. Transport: the client connects to the server.
+2. HTTP handling: the server parses the request and identifies the route.
+3. Middleware: logging, authentication, rate limiting, and request IDs may run.
+4. Application logic: the system checks rules and coordinates work.
+5. Persistence or services: the backend queries a database or calls another service.
+6. Response: the server returns a status code, headers, and body.
+Each layer should have a clear responsibility. If every handler contains authentication, SQL, business rules, and response formatting, the code becomes difficult to test and change.
+2. HTTP is a protocol, not a function call
+HTTP describes how clients and servers communicate. A request includes a method, target, headers, and sometimes a body. A response includes a status code, headers, and sometimes a body.
+
+Common methods:
+- GET retrieves a representation.
+- POST submits data or requests an operation.
+- PUT replaces a resource representation.
+- PATCH partially modifies a resource.
+- DELETE requests removal.
+A method's meaning matters. A GET request should not perform a destructive operation because clients, proxies, and crawlers may retry or cache it.
+3. Status codes communicate outcomes
+Use status codes to communicate the kind of result:
+- 200 OK: successful request.
+- 201 Created: a resource was created.
+- 204 No Content: success with no response body.
+- 400 Bad Request: malformed or invalid request.
+- 401 Unauthorized: authentication is missing or invalid.
+- 403 Forbidden: identity is known, but access is denied.
+- 404 Not Found: the requested resource does not exist or is intentionally hidden.
+- 409 Conflict: request conflicts with current resource state.
+- 429 Too Many Requests: rate limit exceeded.
+- 500 Internal Server Error: unexpected server-side failure.
+- 503 Service Unavailable: service cannot currently handle the request.
+Do not return 200 for every outcome and place the real status in a custom JSON field. Clients need a consistent protocol-level signal.
+4. Design resources around domain concepts
+A simple API might expose:
+- POST /users
+- GET /users/{id}
+- POST /wallets/{id}/transfers
+- GET /transfers/{id}
+The route should represent the domain operation clearly. A transfer is not merely “subtract money from one account and add it to another.” It is a business operation with validation, authorization, persistence, and failure behavior.
+
+For each endpoint, document:
+- accepted input,
+- authentication and authorization requirements,
+- validation rules,
+- success response,
+- possible error responses,
+- whether retries are safe,
+- pagination and rate limits where relevant.
+5. Validation is a boundary responsibility
+Treat incoming data as untrusted. Validate shape and type before application logic, then enforce domain rules where the operation is performed.
+
+For example, a transfer request may require:
+- a valid destination account,
+- a positive amount,
+- sufficient funds,
+- an allowed currency,
+- a user authorized to operate the source account.
+A syntactically valid amount is not automatically a valid business operation.
+6. Idempotency and retries
+Networks fail in ambiguous ways. A client may send a request, the server may complete it, and the response may be lost. The client cannot know whether the operation happened.
+
+For operations such as payments or transfers, an idempotency key can make retries safe. The server stores the key with the operation's result. If the same key is received again, it returns the original result rather than performing the operation twice.
+
+An idempotency design must define:
+- key scope, such as per user or account;
+- how long keys are retained;
+- what happens if the same key is reused with different input;
+- how the key and business operation are stored atomically.
+7. Practical exercise
+Design POST /transfers for a wallet system. Write the request and response formats, status codes, validation rules, authentication requirements, and retry behavior. Then explain what happens if the server commits the transfer but the client times out.
+Key idea
+A good API is a contract. Its job is not only to make the happy path easy, but to make errors, retries, permissions, and future changes predictable.

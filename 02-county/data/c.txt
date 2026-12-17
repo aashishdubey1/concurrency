@@ -1,0 +1,66 @@
+Backend Engineering — 3. Concurrency and Go
+1. Concurrency versus parallelism
+Concurrency is the structure of a program that manages multiple tasks whose progress overlaps. Parallelism means multiple tasks are executing at the same instant, usually on different CPU cores.
+
+A server can handle many concurrent requests even if only a few are executing CPU instructions at any given moment. When one request waits for a database or network response, another can make progress.
+
+Concurrency is useful, but it introduces coordination problems: shared state, cancellation, resource limits, ordering, and failures.
+2. Goroutines are not free unlimited capacity
+A goroutine is a lightweight unit of execution managed by the Go runtime. Creating goroutines is relatively cheap compared with creating operating-system threads, but each goroutine still consumes memory and runtime resources.
+
+This is dangerous:
+for _, job := range jobs {
+    go process(job)
+}
+If jobs contains millions of items, the program may create an enormous number of goroutines and overwhelm memory or downstream services.
+
+A worker pool places a limit on active work:
+jobs := make(chan Job)
+for i := 0; i < workerCount; i++ {
+    go worker(jobs)
+}
+The producer sends work through the channel. The number of workers controls how much processing happens concurrently.
+3. Channels coordinate; mutexes protect shared state
+A channel is useful for communicating values or coordinating tasks. A mutex is useful when multiple goroutines access shared mutable state and an invariant must be protected.
+
+Use a channel when ownership or message passing makes the design clearer. Use a mutex when shared data needs synchronized access. Neither tool automatically makes a design correct.
+
+A common mistake is to protect one map operation but leave a multi-step invariant unprotected. If a counter must be checked and incremented as one logical operation, both steps need to be synchronized together.
+4. Cancellation and deadlines
+A request may be abandoned by its client. Continuing expensive work after cancellation wastes resources.
+
+Go's context.Context carries cancellation, deadlines, and request-scoped values through API boundaries. Pass context to database calls and other operations that support it.
+
+A context-aware function should stop when cancellation is observed:
+select {
+case <-ctx.Done():
+    return ctx.Err()
+case result := <-results:
+    return result, nil
+}
+Cancellation is cooperative. A function must check the context or call a dependency that honors it.
+5. Backpressure and bounded queues
+A queue can absorb short bursts of work, but an unbounded queue can turn overload into a delayed failure. If producers are faster than consumers for a long period, queued work grows continuously.
+
+Bounded queues create backpressure. When the queue is full, the system must decide whether to block, reject, shed load, or persist work elsewhere.
+
+A useful service design defines:
+- maximum active workers;
+- queue capacity;
+- request deadline;
+- overload response;
+- retry policy;
+- shutdown behavior.
+6. Graceful shutdown
+When a server shuts down, it should stop accepting new work, allow in-flight requests a reasonable period to finish, cancel work that exceeds the deadline, and close resources.
+
+A safe shutdown sequence often includes:
+1. Mark the instance as no longer ready.
+2. Stop accepting new requests.
+3. Wait for active handlers.
+4. Cancel remaining work after a deadline.
+5. Close database pools and other dependencies.
+7. Practical exercise
+Build a Go worker pool that processes jobs with a fixed number of workers. Add context cancellation, error handling, and graceful shutdown. Test what happens when the producer is faster than the workers.
+Key idea
+Concurrency is not simply “add goroutines.” It is the deliberate control of parallel work, shared state, cancellation, and resource usage.

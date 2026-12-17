@@ -1,0 +1,56 @@
+Backend Engineering — 4. Distributed Systems
+1. A network call is a boundary of uncertainty
+In a single process, a function call either returns or panics within the process's execution model. Across a network, a call can fail in many ambiguous ways:
+- the request never reaches the server;
+- the server receives it but crashes;
+- the server completes it but the response is lost;
+- the response arrives after the caller's deadline;
+- the caller retries while the first operation is still running.
+A timeout does not prove that the remote operation failed. It proves only that the caller did not receive a result within the chosen time.
+2. Retries can amplify failures
+Retries help with temporary failures, but if every client retries immediately, a struggling service may receive even more traffic.
+
+Use a deliberate retry policy:
+- retry only errors that may be transient;
+- limit the number of attempts;
+- use exponential backoff;
+- add jitter so clients do not retry in synchronized waves;
+- respect deadlines;
+- make operations safe to retry where possible.
+Do not blindly retry every error. A validation error will not become valid after a short delay.
+3. Why queues are useful
+A message queue separates the producer from the consumer. The producer records work and the consumer processes it later.
+
+This can help when:
+- work is slow or CPU intensive;
+- traffic arrives in bursts;
+- the producer should not wait for all processing;
+- multiple consumers need to share work.
+For example, a video upload API can store the uploaded file, create a processing job, and return a job ID. Workers then transcode the video and update its status.
+
+Queues introduce new responsibilities: message persistence, duplicate delivery, retries, dead-letter handling, ordering, and monitoring.
+4. At-least-once delivery and duplicate work
+Many queue systems provide at-least-once delivery. A consumer may process a message, then fail before acknowledging it. The message can be delivered again.
+
+Therefore, consumers should be idempotent or deduplicate work. A database can store a job's state and enforce a unique job identifier. The consumer should check and update state safely rather than assume each message arrives exactly once.
+
+“Exactly once” claims often depend on a narrow boundary and specific guarantees. In real systems, end-to-end exactly-once effects usually require careful coordination of storage, messaging, and business logic.
+5. The transactional outbox pattern
+Suppose an application updates a database row and then publishes a message. If the database commit succeeds but message publishing fails, the database and queue disagree.
+
+The transactional outbox pattern addresses this:
+1. In one database transaction, update business data and insert an outbox record.
+2. A separate publisher reads pending outbox records.
+3. It publishes messages and marks records as delivered.
+4. Consumers handle possible duplicate messages idempotently.
+This avoids relying on two unrelated systems to commit atomically.
+6. Consistency and stale data
+Distributed systems often replicate data. Replicas can lag behind the primary, so a read may return an older value shortly after a write.
+
+Different operations can tolerate different levels of staleness. A public activity feed may tolerate a small delay. A wallet balance or authorization decision may require stronger guarantees.
+
+Choose consistency requirements based on business meaning, not merely performance preferences.
+7. Practical exercise
+Design a video processing system using an HTTP API, PostgreSQL, object storage, and a queue. Describe upload flow, job creation, retries, duplicate delivery, worker crashes, status tracking, and how users retrieve results.
+Key idea
+Distributed systems are built around partial failure and uncertainty. Good designs make retries, duplicate work, stale data, and recovery explicit.
