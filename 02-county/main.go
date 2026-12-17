@@ -13,18 +13,27 @@ import (
 )
 
 func main() {
+
+	lineCh := make(chan string)
+	wordCh := make(chan []string)
+	resultCh := make(chan map[string]int)
+
 	start := time.Now()
-	lines := reader("./02-county/data")
-	words := splitter(lines)
-	wordMap := counter(words)
+
+	go reader("./02-county/data", lineCh)
+	go splitter(lineCh, wordCh)
+	go counter(wordCh, resultCh)
+
+	freqMap := <-resultCh
+
 	timeTaken := time.Since(start)
-	printer(wordMap)
+
+	printer(freqMap)
 	fmt.Println(timeTaken)
 }
 
-func reader(dir string) []string {
-	lines := []string{}
-
+func reader(dir string, lineCh chan<- string) {
+	defer close(lineCh)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		log.Fatal(err)
@@ -46,7 +55,7 @@ func reader(dir string) []string {
 		for scanner.Scan() {
 			line := strings.TrimSpace(scanner.Text())
 			if line != "" {
-				lines = append(lines, line)
+				lineCh <- line
 			}
 		}
 
@@ -54,33 +63,31 @@ func reader(dir string) []string {
 		if err != nil {
 			log.Fatal(err)
 		}
-
 		file.Close()
 	}
-	return lines
 }
 
-func splitter(lines []string) []string {
-	words := []string{}
+func splitter(lines <-chan string, wordCh chan<- []string) {
+	defer close(wordCh)
 	cleaner := regexp.MustCompile(`[^a-zA-Z\\s]+`)
-
-	for _, line := range lines {
+	for line := range lines {
 		cleaned := cleaner.ReplaceAllString(strings.ToLower(line), " ")
 		lineWords := strings.Fields(cleaned)
-		words = append(words, lineWords...)
+		wordCh <- lineWords
 	}
-
-	return words
 }
 
-func counter(words []string) map[string]int {
+func counter(wordCh <-chan []string, resultCh chan<- map[string]int) {
+	defer close(resultCh)
 	wordsMap := make(map[string]int)
 
-	for _, v := range words {
-		wordsMap[v]++
+	for words := range wordCh {
+		for _, v := range words {
+			wordsMap[v]++
+		}
 	}
 
-	return wordsMap
+	resultCh <- wordsMap
 }
 
 func printer(wordsMap map[string]int) {
